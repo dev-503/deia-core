@@ -1,0 +1,25 @@
+# secrets — real credentials must never be committed
+.env
+.env.*
+!.env.example
+
+# build leftovers / archives that may contain old secrets
+*.zip
+__pycache__/
+*.py[cod]
+
+# stale split-out fragments of index.html (index.html is the real file)
+_shell.html
+_settings.html
+_part2.css
+
+# local database
+*.db
+*.db-wal
+*.db-shm
+
+# native Go build output
+chatbot.exe
+go/chatbot.exe
+data/
+bin/caddy.exe
