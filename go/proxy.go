@@ -45,7 +45,7 @@ func sanitizeInboundMessages(raw interface{}) []map[string]interface{} {
 			continue
 		}
 		if len(content) > maxMessageChars {
-			content = content[:maxMessageChars]
+			content = truncate(content, maxMessageChars)
 		}
 		if strings.TrimSpace(content) == "" {
 			continue
@@ -171,8 +171,7 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 	if orProvider == "" {
 		orProvider = "openrouter"
 	}
-	nineAPIKey := strings.TrimSpace(data["nine_apikey"])
-	_ = nineAPIKey
+	reg := providersFromSettings(data)
 	dbModel := data["or_model"]
 	dbStream := data["or_stream"] == "true"
 	dbSysPrompt := data["or_sysprompt"]
@@ -189,7 +188,7 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 	// ── Pick upstream provider ───────────────────────────────────────
 	var chosen string
 	if orProvider == "roundrobin" {
-		pool := configuredProviders(providerRegistry())
+		pool := configuredProviders(reg)
 		if len(pool) == 0 {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 				"error": map[string]interface{}{
@@ -203,7 +202,7 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 	} else {
 		chosen = defaultIfEmpty(orProvider, "openrouter")
 	}
-	apiBaseURL, apiKey, activeProvider, err := resolveProvider(chosen)
+	apiBaseURL, apiKey, activeProvider, err := resolveProvider(reg, chosen)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 			"error": map[string]interface{}{"message": scrub(err.Error()), "status": 503},
@@ -380,10 +379,12 @@ func chatJSONProxy(w http.ResponseWriter, r *http.Request, upstreamURL, apiKey, 
 		})
 		return
 	}
-	if m, ok := data.(map[string]interface{}); !ok {
+	m, _ := data.(map[string]interface{})
+	choices, _ := m["choices"].([]interface{})
+	if len(choices) == 0 {
 		metric.fail("invalid_response")
-	} else if choices, ok := m["choices"].([]interface{}); !ok || len(choices) == 0 {
-		metric.fail("invalid_response")
+		writeHTTPError(w, http.StatusBadGateway, "پاسخ سرویس معتبر نیست.", nil)
+		return
 	}
 	if cacheKeyStr != "" && metric.getCode() == "none" {
 		if text := metric.fullText(); text != "" {

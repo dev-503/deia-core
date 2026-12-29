@@ -24,7 +24,7 @@ var (
 
 func openDB() error {
 	ensureDBDir()
-	conn, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)")
+	conn, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=cache_size(-16000)&_pragma=temp_store(MEMORY)")
 	if err != nil {
 		return err
 	}
@@ -237,12 +237,16 @@ type provider struct {
 }
 
 func providerRegistry() map[string]provider {
+	return providersFromSettings(allSettings())
+}
+
+func providersFromSettings(settings map[string]string) map[string]provider {
 	return map[string]provider{
-		"openrouter": {Base: apiBase, Key: strings.TrimSpace(getSetting("or_apikey", "")), Name: "openrouter"},
-		"9router":    {Base: defaultIfEmpty(strings.TrimSpace(getSetting("nine_base", "https://9router.com/api/v1")), "https://9router.com/api/v1"), Key: strings.TrimSpace(getSetting("nine_apikey", "")), Name: "9router"},
-		"agentrouter": {Base: defaultIfEmpty(strings.TrimSpace(getSetting("agent_base", "https://agentrouter.org/api/v1")), "https://agentrouter.org/api/v1"), Key: strings.TrimSpace(getSetting("agent_apikey", "")), Name: "agentrouter"},
-		"airforce":   {Base: defaultIfEmpty(strings.TrimSpace(getSetting("af_base", "https://api.airforce/v1")), "https://api.airforce/v1"), Key: strings.TrimSpace(getSetting("af_apikey", "")), Name: "airforce"},
-		"amd":        {Base: defaultIfEmpty(strings.TrimSpace(getSetting("amd_base", "https://developer.amd.com.cn/radeon/api/v1")), "https://developer.amd.com.cn/radeon/api/v1"), Key: strings.TrimSpace(getSetting("amd_apikey", "")), Name: "amd"},
+		"openrouter": {Base: apiBase, Key: strings.TrimSpace(settings["or_apikey"]), Name: "openrouter"},
+		"9router":    {Base: defaultIfEmpty(strings.TrimSpace(settings["nine_base"]), "https://9router.com/api/v1"), Key: strings.TrimSpace(settings["nine_apikey"]), Name: "9router"},
+		"agentrouter": {Base: defaultIfEmpty(strings.TrimSpace(settings["agent_base"]), "https://agentrouter.org/api/v1"), Key: strings.TrimSpace(settings["agent_apikey"]), Name: "agentrouter"},
+		"airforce":   {Base: defaultIfEmpty(strings.TrimSpace(settings["af_base"]), "https://api.airforce/v1"), Key: strings.TrimSpace(settings["af_apikey"]), Name: "airforce"},
+		"amd":        {Base: defaultIfEmpty(strings.TrimSpace(settings["amd_base"]), "https://developer.amd.com.cn/radeon/api/v1"), Key: strings.TrimSpace(settings["amd_apikey"]), Name: "amd"},
 	}
 }
 
@@ -263,8 +267,7 @@ func configuredProviders(reg map[string]provider) []string {
 	return out
 }
 
-func resolveProvider(name string) (base, key, canonical string, err error) {
-	reg := providerRegistry()
+func resolveProvider(reg map[string]provider, name string) (base, key, canonical string, err error) {
 	p, ok := reg[name]
 	if !ok {
 		return "", "", "", fmt.Errorf("پروایدر ناشناخته: %s", name)

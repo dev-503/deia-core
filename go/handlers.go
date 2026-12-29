@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,12 +15,19 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // ── Static root ─────────────────────────────────────────────────────
 
-var htmlBody []byte
-var htmlETag string
+var (
+	htmlBody     []byte
+	htmlBodyGzip []byte
+	htmlETag     string
+
+	fontCacheMu sync.RWMutex
+	fontCache   = map[string][]byte{}
+)
 
 func loadHTML() {
 	b, err := readFileSelf("index.html")
@@ -28,6 +37,13 @@ func loadHTML() {
 	} else {
 		htmlBody = b
 	}
+	var buf bytes.Buffer
+	if gz, err := gzip.NewWriterLevel(&buf, gzip.BestCompression); err == nil {
+		_, _ = gz.Write(htmlBody)
+		if gz.Close() == nil {
+			htmlBodyGzip = buf.Bytes()
+		}
+	}
 	sum := sha256.Sum256(htmlBody)
 	htmlETag = `"` + hex.EncodeToString(sum[:])[:20] + `"`
 }
@@ -35,11 +51,20 @@ func loadHTML() {
 func rootHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, no-cache, must-revalidate")
 	w.Header().Set("ETag", htmlETag)
+	w.Header().Set("Vary", "Accept-Encoding")
 	if r.Header.Get("If-None-Match") == htmlETag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if len(htmlBodyGzip) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(htmlBodyGzip)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(htmlBodyGzip)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(htmlBody)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(htmlBody)
 }
@@ -67,12 +92,22 @@ func fontHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	b, err := readFileSelf(fname)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+	fontCacheMu.RLock()
+	b, cached := fontCache[fname]
+	fontCacheMu.RUnlock()
+	if !cached {
+		var err error
+		b, err = readFileSelf(fname)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		fontCacheMu.Lock()
+		fontCache[fname] = b
+		fontCacheMu.Unlock()
 	}
 	w.Header().Set("Content-Type", media)
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)
@@ -507,7 +542,7 @@ func settingsGet(w http.ResponseWriter, r *http.Request) {
 	token := getAdminToken(r)
 	isAdmin := validateAdminToken(token)
 	data := allSettings()
-	reg := providerRegistry()
+	reg := providersFromSettings(data)
 	chosen := defaultIfEmpty(data["or_provider"], "openrouter")
 	chatReady := false
 	if chosen == "roundrobin" {
@@ -819,7 +854,10 @@ func sessionsCreate(w http.ResponseWriter, r *http.Request) {
 	now := nowISO()
 	title := truncate(defaultIfEmpty(asString(body["title"], ""), "گفتگوی جدید"), 200)
 	model := truncate(asString(body["model"], ""), 128)
-	_, _ = db.Exec(`INSERT INTO sessions (id,visitor_id,title,model,created_at,updated_at) VALUES (?,?,?,?,?,?)`, sid, vid, title, model, now, now)
+	if _, err := db.ExecContext(r.Context(), `INSERT INTO sessions (id,visitor_id,title,model,created_at,updated_at) VALUES (?,?,?,?,?,?)`, sid, vid, title, model, now, now); err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "ایجاد گفتگو انجام نشد.", nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"id": sid, "title": title, "model": model, "created_at": now, "updated_at": now})
 }
 
@@ -854,7 +892,10 @@ func sessionsUpdate(w http.ResponseWriter, r *http.Request, sid string) {
 func sessionsDelete(w http.ResponseWriter, r *http.Request, sid string) {
 	vid := getVisitorID(r)
 	setVisitorCookie(w, vid)
-	_, _ = db.Exec(`DELETE FROM sessions WHERE id=? AND visitor_id=?`, sid, vid)
+	if _, err := db.ExecContext(r.Context(), `DELETE FROM sessions WHERE id=? AND visitor_id=?`, sid, vid); err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "حذف گفتگو انجام نشد.", nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 }
 
@@ -865,16 +906,28 @@ func messagesGet(w http.ResponseWriter, r *http.Request, sid string) {
 		writeHTTPError(w, http.StatusForbidden, "Forbidden", nil)
 		return
 	}
-	rows, err := db.Query(`SELECT role,content FROM messages WHERE session_id=? ORDER BY id ASC`, sid)
-	out := []interface{}{}
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var role, content string
-			if rows.Scan(&role, &content) == nil {
-				out = append(out, map[string]interface{}{"role": role, "content": content})
-			}
+	rows, err := db.QueryContext(r.Context(), `SELECT role,content FROM messages WHERE session_id=? ORDER BY id ASC`, sid)
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "خواندن پیام‌ها انجام نشد.", nil)
+		return
+	}
+	defer rows.Close()
+	type message struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	out := []message{}
+	for rows.Next() {
+		var m message
+		if err := rows.Scan(&m.Role, &m.Content); err != nil {
+			writeHTTPError(w, http.StatusInternalServerError, "خواندن پیام‌ها انجام نشد.", nil)
+			return
 		}
+		out = append(out, m)
+	}
+	if rows.Err() != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "خواندن پیام‌ها انجام نشد.", nil)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -897,17 +950,42 @@ func messagesPost(w http.ResponseWriter, r *http.Request, sid string) {
 		writeHTTPError(w, http.StatusBadRequest, "متن پیام نامعتبر است", nil)
 		return
 	}
-	if len(content) > maxMessageChars {
+	if len(content) > maxMessageChars && utf8.RuneCountInString(content) > maxMessageChars {
 		writeHTTPError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("متن پیام نباید بیش از %d کاراکتر باشد.", maxMessageChars), nil)
 		return
 	}
-	if !sessionOwned(sid, vid) {
+	// Claim the owned session and persist its metadata and message atomically.
+	ctx := r.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "ذخیرهٔ پیام انجام نشد.", nil)
+		return
+	}
+	defer tx.Rollback()
+	now := nowISO()
+	var model *string
+	if name, ok := body["model"].(string); ok && role == "user" {
+		name = truncate(name, 128)
+		model = &name
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET updated_at=?, model=COALESCE(?,model) WHERE id=? AND visitor_id=?`, now, model, sid, vid)
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "ذخیرهٔ پیام انجام نشد.", nil)
+		return
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "ذخیرهٔ پیام انجام نشد.", nil)
+		return
+	}
+	if count == 0 {
 		writeHTTPError(w, http.StatusForbidden, "Forbidden", nil)
 		return
 	}
-	now := nowISO()
-	_, _ = db.Exec(`INSERT INTO messages (session_id,role,content,created_at) VALUES (?,?,?,?)`, sid, role, content, now)
-	_, _ = db.Exec(`UPDATE sessions SET updated_at=? WHERE id=?`, now, sid)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO messages (session_id,role,content,created_at) VALUES (?,?,?,?)`, sid, role, content, now); err != nil || tx.Commit() != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "ذخیرهٔ پیام انجام نشد.", nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 }
 

@@ -164,6 +164,12 @@ func loginClearFails(key string) {
 
 // ── Security headers + gzip + dashboard no-store ───────────────────
 
+var gzipWriterPool = sync.Pool{
+	New: func() interface{} {
+		return gzip.NewWriter(nil)
+	},
+}
+
 const contentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 
 type gzipWriter struct {
@@ -301,26 +307,23 @@ func securityMiddleware(next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		}
 		// Never gzip SSE or fonts/images — buffering would break streaming.
-		ct := ""
+		// "/" is served pre-compressed directly by rootHandler.
 		acceptsGzip := strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
-		cand := strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/" ||
+		cand := strings.HasPrefix(r.URL.Path, "/api/") ||
 			strings.HasPrefix(r.URL.Path, "/_") || strings.HasSuffix(r.URL.Path, ".css")
 		if acceptsGzip && cand && r.Method == http.MethodGet {
-			// Guess from path; final decision happens at the first Write.
-			ct = "application/json"
-			if r.URL.Path == "/" {
-				ct = "text/html"
-			}
-		}
-		if ct != "" {
 			h.Set("Content-Encoding", "gzip")
 			h.Set("Vary", "Accept-Encoding")
 			h.Del("Content-Length")
-			gz := gzipWriter{ResponseWriter: w, gz: gzip.NewWriter(w)}
+			gw := gzipWriterPool.Get().(*gzip.Writer)
+			gw.Reset(w)
+			gz := gzipWriter{ResponseWriter: w, gz: gw}
 			defer func() {
 				if gz.wroteBody {
 					_ = gz.gz.Close()
 				}
+				gw.Reset(nil)
+				gzipWriterPool.Put(gw)
 			}()
 			next.ServeHTTP(&gz, r)
 			return
