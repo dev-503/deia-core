@@ -268,6 +268,9 @@ func hasValidCSRF(r *http.Request) bool {
 
 func securityMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		}
 		h := w.Header()
 		if !originAllowed(r) {
 			writeHTTPError(w, http.StatusForbidden, "Origin not allowed", nil)
