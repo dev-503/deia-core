@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -440,14 +441,19 @@ func keenableSearch(query, key string, count int) (string, error) {
 	if key != "" {
 		endpoint = "https://api.keenable.ai/v1/search"
 	}
-	payload := map[string]interface{}{"query": query, "limit": count}
+	payload := map[string]interface{}{
+		"query":              query,
+		"max_results":        count,
+		"snippet_max_length": 400,
+	}
 	b, _ := json.Marshal(payload)
 	req, _ := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(b)))
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Keenable-Title", "Deia AI Chatbot")
 	if key != "" {
 		req.Header.Set("X-API-Key", key)
+	} else {
+		req.Header.Set("X-Keenable-Title", "Deia AI Chatbot")
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
@@ -456,7 +462,8 @@ func keenableSearch(query, key string, count int) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("Keenable Search error %d", resp.StatusCode)
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("Keenable Search error %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
 	var data struct {
 		Results []struct {
