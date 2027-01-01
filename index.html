@@ -1045,6 +1045,9 @@ a{color:var(--brand-ink);text-decoration:none;}
           <button class="ptab" id="ptabSerper" onclick="selectProvider('serper')">
             🔎 Serper
           </button>
+          <button class="ptab" id="ptabKeenable" onclick="selectProvider('keenable')">
+            ⚡ Keenable
+          </button>
         </div>
         <div class="field-hint" id="providerHint">از OpenRouter plugin استفاده می‌کند — بدون API جدید.</div>
       </div>
@@ -1096,6 +1099,31 @@ a{color:var(--brand-ink);text-decoration:none;}
             <option value="10">۱۰ نتیجه</option>
           </select>
           <div class="field-hint">نتایج بیشتر = دقت بالاتر، اما درخواست بیشتر مصرف می‌شه.</div>
+        </div>
+      </div>
+
+      <!-- Keenable fields — shown only when keenable selected -->
+      <div id="keenableFields" style="display:none">
+        <div class="field-group">
+          <label class="field-label" for="setKeenableKey">Keenable API Key (اختیاری)</label>
+          <input class="field-input" type="password" id="setKeenableKey" placeholder="keen_..." autocomplete="off" spellcheck="false">
+          <div class="key-status-row">
+            <div class="key-dot" id="keenableKeyDot"></div>
+            <span class="key-txt" id="keenableKeyTxt">وارد نشده</span>
+          </div>
+          <div class="field-hint">دریافت کلید از <a href="https://app.keenable.ai/integrations" target="_blank">app.keenable.ai/integrations</a><br>
+            بدون کلید هم در حالت عمومی (Keyless) کار می‌کند؛ با کلید سقف درخواست بالاتر می‌رود.
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setKeenableCount">تعداد نتایج</label>
+          <select class="field-input" id="setKeenableCount" style="cursor:pointer">
+            <option value="3">۳ نتیجه</option>
+            <option value="5" selected>۵ نتیجه</option>
+            <option value="8">۸ نتیجه</option>
+            <option value="10">۱۰ نتیجه</option>
+          </select>
+          <div class="field-hint">نتایج بیشتر = دقت بالاتر، اما token بیشتر مصرف می‌شه.</div>
         </div>
       </div>
       <div class="field-group">
@@ -3280,6 +3308,8 @@ function loadAdminFields(version = authVersion) {
   document.getElementById('setBraveCount').value = appSettings.brave_count || '5';
   document.getElementById('setSerperKey').value  = appSettings.serper_apikey || '';
   document.getElementById('setSerperCount').value= appSettings.serper_count || '5';
+  document.getElementById('setKeenableKey').value  = appSettings.keenable_apikey || '';
+  document.getElementById('setKeenableCount').value= appSettings.keenable_count || '5';
   updateKeyDot(appSettings.apikey_set);
   updateNineKeyDot(appSettings.nine_key_set);
   updateProviderKeyDot('agent', appSettings.agent_key_set);
@@ -3287,6 +3317,7 @@ function loadAdminFields(version = authVersion) {
   updateProviderKeyDot('amd', appSettings.amd_key_set);
   updateBraveKeyDot(appSettings.brave_key_set);
   updateSerperKeyDot(appSettings.serper_key_set);
+  updateProviderKeyDot('keenable', appSettings.keenable_key_set);
   selectORProvider(appSettings.or_provider || 'openrouter');
   selectProvider(appSettings.ws_provider || 'openrouter');
   setBizField('Logical', appSettings.biz_logical_provider, appSettings.biz_logical_model);
@@ -3337,20 +3368,21 @@ function selectProvider(p) {
   document.getElementById('ptabOR').classList.toggle('active', p === 'openrouter');
   document.getElementById('ptabBrave').classList.toggle('active', p === 'brave');
   document.getElementById('ptabSerper').classList.toggle('active', p === 'serper');
+  document.getElementById('ptabKeenable').classList.toggle('active', p === 'keenable');
   const braveFields = document.getElementById('braveFields');
   const serperFields = document.getElementById('serperFields');
+  const keenableFields = document.getElementById('keenableFields');
   const hint = document.getElementById('providerHint');
+  braveFields.style.display = p === 'brave' ? 'block' : 'none';
+  serperFields.style.display = p === 'serper' ? 'block' : 'none';
+  keenableFields.style.display = p === 'keenable' ? 'block' : 'none';
   if (p === 'brave') {
-    braveFields.style.display = 'block';
-    serperFields.style.display = 'none';
     hint.textContent = 'از Brave Search API استفاده می‌کند — نتایج گوگل-مستقل و حریم‌خصوصی‌محور.';
   } else if (p === 'serper') {
-    braveFields.style.display = 'none';
-    serperFields.style.display = 'block';
     hint.textContent = 'از Google Serper API استفاده می‌کند — نتایج دقیق‌تر گوگل.';
+  } else if (p === 'keenable') {
+    hint.textContent = 'از Keenable Search API استفاده می‌کند — سریع، مستقل و قابل استفاده حتی بدون کلید.';
   } else {
-    braveFields.style.display = 'none';
-    serperFields.style.display = 'none';
     hint.textContent = 'از OpenRouter plugin استفاده می‌کند — بدون API جدید.';
   }
 }
@@ -3432,6 +3464,8 @@ async function saveSettings() {
     brave_count: document.getElementById('setBraveCount').value,
     serper_apikey:document.getElementById('setSerperKey').value.trim(),
     serper_count: document.getElementById('setSerperCount').value,
+    keenable_apikey:document.getElementById('setKeenableKey').value.trim(),
+    keenable_count: document.getElementById('setKeenableCount').value,
     sysprompt:   document.getElementById('setSys').value,
     biz_logical_provider:  currentBizLogicalProvider,
     biz_logical_model:     document.getElementById('setBizLogicalModel').value.trim(),
@@ -3459,6 +3493,7 @@ async function saveSettings() {
     updateProviderKeyDot('amd', !!body.amd_apikey);
     updateBraveKeyDot(!!body.brave_apikey);
     updateSerperKeyDot(!!body.serper_apikey);
+    updateProviderKeyDot('keenable', !!body.keenable_apikey);
     webSearchOn = body.websearch === 'true';
     renderWsToggle();
   } catch(e) { showMsg(errEl, 'خطا: ' + e.message); }

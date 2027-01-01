@@ -431,3 +431,53 @@ func serperSearch(query, key string, count int) (string, error) {
 	}
 	return strings.Join(lines, "\n"), nil
 }
+
+func keenableSearch(query, key string, count int) (string, error) {
+	if count <= 0 {
+		count = 5
+	}
+	endpoint := "https://api.keenable.ai/v1/search/public"
+	if key != "" {
+		endpoint = "https://api.keenable.ai/v1/search"
+	}
+	payload := map[string]interface{}{"query": query, "limit": count}
+	b, _ := json.Marshal(payload)
+	req, _ := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(b)))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Keenable-Title", "Deia AI Chatbot")
+	if key != "" {
+		req.Header.Set("X-API-Key", key)
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("Keenable Search error %d", resp.StatusCode)
+	}
+	var data struct {
+		Results []struct {
+			Title   string `json:"title"`
+			URL     string `json:"url"`
+			Snippet string `json:"snippet"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return "", err
+	}
+	if len(data.Results) == 0 {
+		return "No web results found.", nil
+	}
+	var lines []string
+	lines = append(lines, fmt.Sprintf("Web search results for: %s\n", query))
+	for i, r := range data.Results {
+		if i >= count {
+			break
+		}
+		lines = append(lines, fmt.Sprintf("[%d] %s\nURL: %s\n%s\n", i+1, r.Title, r.URL, r.Snippet))
+	}
+	return strings.Join(lines, "\n"), nil
+}

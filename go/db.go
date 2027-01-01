@@ -190,6 +190,8 @@ var defaultSettings = map[string]string{
 	"brave_count":     "5",
 	"serper_apikey":   "",
 	"serper_count":    "5",
+	"keenable_apikey": "",
+	"keenable_count":  "5",
 	"rt_enabled":      "true",
 	"rt_min_agents":   "2",
 	"rt_max_agents":   "4",

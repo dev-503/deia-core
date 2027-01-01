@@ -193,6 +193,8 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 	braveCount := asInt(data["brave_count"], 5)
 	serperKey := strings.TrimSpace(data["serper_apikey"])
 	serperCount := asInt(data["serper_count"], 5)
+	keenableKey := strings.TrimSpace(data["keenable_apikey"])
+	keenableCount := asInt(data["keenable_count"], 5)
 
 	// ── Pick upstream provider ───────────────────────────────────────
 	var chosen string
@@ -244,12 +246,14 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 
 	// ── Web search: fetch results first ────────────────────────────────
 	webContext := ""
-	if useWebSearch && (wsProvider == "brave" || wsProvider == "serper") {
+	if useWebSearch && (wsProvider == "brave" || wsProvider == "serper" || wsProvider == "keenable") {
 		key, count := braveKey, braveCount
 		if wsProvider == "serper" {
 			key, count = serperKey, serperCount
+		} else if wsProvider == "keenable" {
+			key, count = keenableKey, keenableCount
 		}
-		if key == "" {
+		if key == "" && wsProvider != "keenable" {
 			msg := "Brave Search API Key تنظیم نشده."
 			if wsProvider == "serper" {
 				msg = "Serper API Key تنظیم نشده."
@@ -269,10 +273,13 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		if query != "" {
 			var searchErr error
-			if wsProvider == "brave" {
+			switch wsProvider {
+			case "brave":
 				webContext, searchErr = braveSearch(query, key, count)
-			} else {
+			case "serper":
 				webContext, searchErr = serperSearch(query, key, count)
+			case "keenable":
+				webContext, searchErr = keenableSearch(query, key, count)
 			}
 			if searchErr != nil {
 				log.Printf("Web search failed: %v", searchErr)
@@ -291,10 +298,12 @@ func chatProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	effectiveSystem := systemPrompt
 	if useWebSearch {
-		if (wsProvider == "brave" || wsProvider == "serper") && webContext != "" {
+		if (wsProvider == "brave" || wsProvider == "serper" || wsProvider == "keenable") && webContext != "" {
 			label := "real-time web search results"
 			if wsProvider == "serper" {
 				label = "real-time web search results from Google Serper"
+			} else if wsProvider == "keenable" {
+				label = "real-time web search results from Keenable"
 			}
 			effectiveSystem += "\n\nYou have access to the following " + label + ". " +
 				"Use them to answer accurately. Always cite sources (site name or URL).\n\n" +

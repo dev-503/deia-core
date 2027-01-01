@@ -7,7 +7,7 @@ A lightweight, high-performance AI Chatbot, Multi-Agent **Roundtable**, and **Bu
 - **Single Static Binary:** Zero runtime dependencies (`CGO_ENABLED=0`, `modernc.org/sqlite`).
 - **Multi-Provider LLM Gateway:** Supports OpenRouter, 9Router, AgentRouter, Airforce, AMD, and Round-Robin mode with real-time SSE streaming and response caching.
 - **Multi-Agent Roundtable & Business Advisor:** Parallel multi-round AI council with moderator synthesis, consensus scoring, and structured business analysis.
-- **Web Search Integration:** OpenRouter Web plugin, Brave Search, and Serper.
+- **Web Search Integration:** OpenRouter Web plugin, Brave Search, Serper, and Keenable.
 - **Admin Dashboard:** Real-time request metrics, token usage, latency, error breakdown, model registry, and custom prompt buttons.
 - **Production Hardening:**
   - Pre-compressed `index.html` (`gzip`) + pooled gzip for `/api/*` + in-memory font caching

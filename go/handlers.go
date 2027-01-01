@@ -557,14 +557,14 @@ func settingsGet(w http.ResponseWriter, r *http.Request) {
 	result := map[string]interface{}{
 		"model": data["or_model"], "stream": data["or_stream"], "websearch": data["or_websearch"],
 		"ws_show_ui": data["ws_show_ui"], "ws_provider": data["ws_provider"], "or_provider": data["or_provider"],
-		"brave_count": data["brave_count"], "serper_count": data["serper_count"],
+		"brave_count": data["brave_count"], "serper_count": data["serper_count"], "keenable_count": data["keenable_count"],
 		"apikey_set": chatReady,
 		"nine_key_set": reg["9router"].Key != "", "agent_key_set": reg["agentrouter"].Key != "",
 		"af_key_set": reg["airforce"].Key != "", "amd_key_set": reg["amd"].Key != "",
-		"brave_key_set": data["brave_apikey"] != "", "serper_key_set": data["serper_apikey"] != "",
+		"brave_key_set": data["brave_apikey"] != "", "serper_key_set": data["serper_apikey"] != "", "keenable_key_set": data["keenable_apikey"] != "",
 	}
 	if isAdmin {
-		for _, k := range []string{"apikey", "nine_apikey", "agent_apikey", "af_apikey", "amd_apikey", "amd_base", "brave_apikey", "serper_apikey"} {
+		for _, k := range []string{"apikey", "nine_apikey", "agent_apikey", "af_apikey", "amd_apikey", "amd_base", "brave_apikey", "serper_apikey", "keenable_apikey"} {
 			key := k
 			if k == "apikey" {
 				key = "or_apikey"
@@ -588,6 +588,7 @@ var settingsMapping = map[string]string{
 	"model": "or_model", "stream": "or_stream", "sysprompt": "or_sysprompt", "websearch": "or_websearch",
 	"ws_show_ui": "ws_show_ui", "ws_provider": "ws_provider", "brave_apikey": "brave_apikey",
 	"brave_count": "brave_count", "serper_apikey": "serper_apikey", "serper_count": "serper_count",
+	"keenable_apikey": "keenable_apikey", "keenable_count": "keenable_count",
 	"biz_logical_provider": "biz_logical_provider", "biz_logical_model": "biz_logical_model",
 	"biz_creative_provider": "biz_creative_provider", "biz_creative_model": "biz_creative_model",
 	"biz_risk_provider": "biz_risk_provider", "biz_risk_model": "biz_risk_model",
@@ -622,7 +623,7 @@ func settingsPost(w http.ResponseWriter, r *http.Request) {
 		if key == "or_provider" && !inProviderOrder(value) && value != "roundrobin" {
 			continue
 		}
-		if key == "ws_provider" && !map[string]bool{"openrouter": true, "brave": true, "serper": true}[value] {
+		if key == "ws_provider" && !map[string]bool{"openrouter": true, "brave": true, "serper": true, "keenable": true}[value] {
 			continue
 		}
 		if strings.HasSuffix(key, "_base") && !validBaseURL(value) {
