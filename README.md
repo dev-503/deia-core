@@ -32,7 +32,7 @@ The installer:
 ### Updating an Existing Server
 
 ```bash
-cd /opt/deia-core && git pull && sudo bash install.sh
+sudo bash /opt/deia-core/update.sh
 ```
 
 ---
